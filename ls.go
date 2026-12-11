@@ -10,6 +10,11 @@ import (
 	"syscall"
 )
 
+var (
+	userCache  = make(map[string]*user.User)
+	groupCache = make(map[string]*user.Group)
+)
+
 func main() {
 	path := "."
 	show_all, long_format := false, false
@@ -30,7 +35,6 @@ func main() {
 				fmt.Fprintf(os.Stderr, "usage: %s [-al] [path]\n", os.Args[0])
 				os.Exit(1)
 			}
-
 		}
 	}
 
@@ -80,7 +84,32 @@ func mode_string(mode uint32) string {
 		s[0] = '-'
 	}
 	return string(s[:1]) + os.FileMode(mode).Perm().String()[1:]
+}
 
+func lookupUser(uid int) string {
+	key := strconv.Itoa(uid)
+	if u, ok := userCache[key]; ok {
+		return u.Username
+	}
+	u, err := user.LookupId(key)
+	if err != nil {
+		return "?"
+	}
+	userCache[key] = u
+	return u.Username
+}
+
+func lookupGroup(gid int) string {
+	key := strconv.Itoa(gid)
+	if g, ok := groupCache[key]; ok {
+		return g.Name
+	}
+	g, err := user.LookupGroupId(key)
+	if err != nil {
+		return "?"
+	}
+	groupCache[key] = g
+	return g.Name
 }
 
 func print_long(dir, name string) {
@@ -90,18 +119,11 @@ func print_long(dir, name string) {
 		return
 	}
 	file_stats := file_info.Sys().(*syscall.Stat_t)
-	owner, group := "?", "?"
-	if u, error := user.LookupId(strconv.Itoa(int(file_stats.Uid))); error == nil {
-		owner = u.Username
-	}
-	if g, error := user.LookupGroupId(strconv.Itoa(int(file_stats.Gid))); error == nil {
-		group = g.Name
-	}
 	fmt.Printf("%s %d %s %s %d %s %s\n",
-		mode_string(file_stats.Mode),
+		mode_string(uint32(file_stats.Mode)),
 		file_stats.Nlink,
-		owner,
-		group,
+		lookupUser(int(file_stats.Uid)),
+		lookupGroup(int(file_stats.Gid)),
 		file_info.Size(),
 		file_info.ModTime().Format("Jan _2 15:04"),
 		name,
